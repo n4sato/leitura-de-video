@@ -6,7 +6,7 @@ import pytest
 
 import gemini
 
-CHAVE = 'AIzaFALSA-chave-de-teste-123'
+CHAVE = 'chave-falsa-de-teste-123'
 
 
 class RespostaFalsa:
@@ -90,3 +90,17 @@ def test_enviar_arquivo_espera_active(monkeypatch, tmp_path):
     monkeypatch.setattr(gemini, 'urlopen', lambda p, timeout: next(respostas))
     info = gemini.enviar_arquivo(video, CHAVE, dormir=lambda s: None)
     assert info == {'name': 'files/abc', 'fileUri': 'https://g/files/abc', 'mimeType': 'video/mp4'}
+
+
+def test_testar_chave(monkeypatch):
+    visto = {}
+
+    def falso(pedido, timeout):
+        visto['url'] = pedido.full_url
+        visto['metodo'] = pedido.get_method()
+        return RespostaFalsa({'displayName': 'Gemini Teste', 'inputTokenLimit': 1048576})
+
+    monkeypatch.setattr(gemini, 'urlopen', falso)
+    info = gemini.testar_chave(CHAVE, 'gemini-teste')
+    assert info == {'nome_exibido': 'Gemini Teste', 'limite_entrada_tokens': 1048576}
+    assert visto['metodo'] == 'GET' and visto['url'].endswith('/v1beta/models/gemini-teste')

@@ -1,0 +1,4 @@
+# Tudo é opcional: a skill usa só a biblioteca padrão do Python.
+yt-dlp[default]        # baixar legendas, áudio e vídeo
+faster-whisper         # transcrever o áudio no computador, sem chave
+youtube-transcript-api # plano B para legendas do YouTube

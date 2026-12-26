@@ -173,6 +173,53 @@ def transcricao_md(grupos: list[dict]) -> str:
     return '\n'.join(f"[{relogio(g['inicio'])}] {g['texto']}" for g in grupos)
 
 
+def legenda_por_api_publica(video_id: str, preferidos=('pt-BR', 'pt', 'en')) -> tuple[list[dict], str, bool] | None:
+    """Plano B para o YouTube: biblioteca youtube-transcript-api (MIT, sem chave).
+
+    Lê a mesma legenda que aparece em "Mostrar transcrição". Funciona bem em PC de casa;
+    em servidores na nuvem o YouTube costuma bloquear. Devolve (trechos, idioma, automática).
+    """
+    try:
+        from youtube_transcript_api import YouTubeTranscriptApi
+    except ImportError:
+        return None
+    try:
+        api = YouTubeTranscriptApi()
+        lista = api.list(video_id)
+        try:
+            escolhida = lista.find_manually_created_transcript(list(preferidos))
+        except Exception:  # noqa: BLE001
+            try:
+                escolhida = lista.find_transcript(list(preferidos))
+            except Exception:  # noqa: BLE001
+                escolhida = next(iter(lista))
+        dados = escolhida.fetch()
+        trechos = []
+        for item in dados:
+            texto = getattr(item, 'text', None) if not isinstance(item, dict) else item.get('text')
+            inicio = getattr(item, 'start', None) if not isinstance(item, dict) else item.get('start')
+            dur = getattr(item, 'duration', 0) if not isinstance(item, dict) else item.get('duration', 0)
+            if texto and inicio is not None:
+                trechos.append({'inicio': float(inicio), 'fim': float(inicio) + float(dur or 0),
+                                'texto': html.unescape(texto.replace('\n', ' ')).strip()})
+        return trechos, escolhida.language_code, bool(escolhida.is_generated)
+    except Exception as exc:  # noqa: BLE001
+        raise ErroLocal(f'youtube-transcript-api não conseguiu: {type(exc).__name__}') from None
+
+
+def baixar_audio(url: str, pasta: Path, *, cookies: str | None = None) -> Path:
+    """Baixa só o áudio (bem menor que o vídeo), para transcrever."""
+    pasta.mkdir(parents=True, exist_ok=True)
+    cmd = _base_ytdlp(cookies) + ['-f', 'ba/b', '-o', str(pasta / 'audio.%(ext)s'), url]
+    res = _rodar(cmd, timeout=3600)
+    if res.returncode != 0:
+        raise ErroLocal('não consegui baixar o áudio: ' + _erro_curto(res.stderr))
+    achados = [p for p in pasta.glob('audio.*') if p.suffix not in ('.part', '.ytdl')]
+    if not achados:
+        raise ErroLocal('o yt-dlp terminou mas não achei o áudio baixado')
+    return max(achados, key=lambda p: p.stat().st_size)
+
+
 # ---------- vídeo e quadros ----------
 
 def baixar_video(url: str, pasta: Path, *, altura: int = 720, cookies: str | None = None) -> Path:
@@ -234,6 +281,60 @@ def escolher_tempos(cenas: list[float], inicio: float, fim: float, maximo: int) 
         return filtrados
     passo = len(filtrados) / maximo
     return [filtrados[int(i * passo)] for i in range(maximo)]
+
+
+LADO_MINIATURA = 16
+LIMIAR_REPETIDO = 2.0  # diferença média por pixel (0-255) abaixo da qual dois quadros são "iguais"
+
+
+def diferenca(a: bytes, b: bytes) -> float:
+    if not a or len(a) != len(b):
+        return float('inf')
+    return sum(abs(x - y) for x, y in zip(a, b)) / len(a)
+
+
+def miniaturas(arquivos: list[Path]) -> list[bytes]:
+    """Reduz cada quadro a 16x16 RGB com o ffmpeg (sem bibliotecas extras). Falhou? lista vazia."""
+    ffmpeg = shutil.which('ffmpeg')
+    if not ffmpeg:
+        return []
+    tamanho = LADO_MINIATURA * LADO_MINIATURA * 3
+    saida = []
+    for arq in arquivos:
+        try:
+            res = subprocess.run([ffmpeg, '-hide_banner', '-loglevel', 'error', '-i', str(arq), '-vf',
+                                  f'scale={LADO_MINIATURA}:{LADO_MINIATURA},format=rgb24', '-f', 'rawvideo', '-'],
+                                 capture_output=True, timeout=60)
+        except (OSError, subprocess.TimeoutExpired):
+            return []
+        if res.returncode != 0 or len(res.stdout) != tamanho:
+            return []
+        saida.append(res.stdout)
+    return saida
+
+
+def tirar_repetidos(quadros: list[dict], limiar: float = LIMIAR_REPETIDO) -> tuple[list[dict], int]:
+    """Apaga quadros quase iguais ao último mantido (slide parado, pessoa falando sem mudar a cena).
+
+    Ideia da skill watch (MIT). Pode deixar passar mudanças pequenas de texto; use --manter-repetidos.
+    """
+    if len(quadros) < 2:
+        return quadros, 0
+    minis = miniaturas([Path(q['arquivo']) for q in quadros])
+    if len(minis) != len(quadros):
+        return quadros, 0
+    mantidos, ultimo, removidos = [quadros[0]], minis[0], 0
+    for q, m in zip(quadros[1:], minis[1:]):
+        if diferenca(m, ultimo) <= limiar:
+            removidos += 1
+            try:
+                Path(q['arquivo']).unlink()
+            except OSError:
+                pass
+        else:
+            mantidos.append(q)
+            ultimo = m
+    return mantidos, removidos
 
 
 def extrair_quadros(arquivo: Path, pasta: Path, tempos: list[float], largura: int = 960) -> list[dict]:

@@ -71,3 +71,54 @@ def test_quadros_de_video_sintetico(tmp_path):
     assert any(3.9 < t < 4.8 for t in cenas)
     quadros = local.extrair_quadros(video, tmp_path / 'q', local.escolher_tempos(cenas, 0, 8, 6), largura=160)
     assert quadros and all(Path(q['arquivo']).exists() for q in quadros)
+
+
+def test_diferenca_miniaturas():
+    a = bytes([10] * 12)
+    assert local.diferenca(a, a) == 0
+    assert local.diferenca(a, bytes([20] * 12)) == 10
+    assert local.diferenca(a, b'') == float('inf')
+
+
+@pytest.mark.skipif(not shutil.which('ffmpeg') or not shutil.which('ffprobe'), reason='precisa de ffmpeg')
+def test_tirar_repetidos(tmp_path):
+    video = tmp_path / 'v.mp4'
+    subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=red:s=320x240:d=4',
+                    '-f', 'lavfi', '-i', 'testsrc2=s=320x240:d=4', '-filter_complex', '[0][1]concat=n=2:v=1:a=0',
+                    '-pix_fmt', 'yuv420p', str(video)], check=True)
+    quadros = local.extrair_quadros(video, tmp_path / 'q', [0.5, 1.5, 2.5, 5.0], largura=160)
+    mantidos, removidos = local.tirar_repetidos(quadros)
+    assert removidos == 2  # três quadros vermelhos iguais viram um
+    assert [q['tempo'] for q in mantidos] == ['00:00', '00:05']
+    assert not Path(quadros[1]['arquivo']).exists()
+
+
+def test_legenda_por_api_publica(monkeypatch):
+    import sys
+    import types
+
+    class Transcricao:
+        language_code = 'pt'
+        is_generated = True
+
+        def fetch(self):
+            return [types.SimpleNamespace(text='olá\nmundo', start=1.0, duration=2.0)]
+
+    class Lista:
+        def find_manually_created_transcript(self, langs):
+            raise LookupError
+
+        def find_transcript(self, langs):
+            return Transcricao()
+
+    class Api:
+        def list(self, vid):
+            assert vid == 'jNQXAC9IVRw'
+            return Lista()
+
+    falso = types.ModuleType('youtube_transcript_api')
+    falso.YouTubeTranscriptApi = Api
+    monkeypatch.setitem(sys.modules, 'youtube_transcript_api', falso)
+    trechos, idioma, auto = local.legenda_por_api_publica('jNQXAC9IVRw')
+    assert trechos == [{'inicio': 1.0, 'fim': 3.0, 'texto': 'olá mundo'}]
+    assert (idioma, auto) == ('pt', True)

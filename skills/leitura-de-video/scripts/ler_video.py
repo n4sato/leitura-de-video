@@ -30,10 +30,11 @@ AQUI = Path(__file__).resolve().parent
 sys.path.insert(0, str(AQUI))
 
 import fontes  # noqa: E402
+import audio  # noqa: E402
 import gemini  # noqa: E402
 import local  # noqa: E402
 
-VERSAO = '1.0.0'
+VERSAO = '1.1.0'
 
 for _fluxo in (sys.stdout, sys.stderr):  # Windows: acentos sem erro no console
     try:
@@ -76,6 +77,11 @@ def _imprimir_json(dados: dict) -> None:
     print(json.dumps(dados, ensure_ascii=False, indent=2))
 
 
+def _tem_modulo(nome: str) -> bool:
+    import importlib.util
+    return importlib.util.find_spec(nome) is not None
+
+
 def _pasta_saida(fonte: str, escolhida: str | None) -> Path:
     if escolhida:
         pasta = Path(escolhida).expanduser()
@@ -101,6 +107,8 @@ def cmd_diagnostico(_args) -> int:
         'ffprobe': bool(shutil.which('ffprobe')),
         # o yt-dlp precisa de um motor JavaScript para o YouTube funcionar bem (deno recomendado)
         'motor_js': next((n for n in ('deno', 'node', 'bun', 'qjs') if shutil.which(n)), None),
+        'faster_whisper': audio.whisper_disponivel(),  # transcrição grátis do áudio no computador
+        'youtube_transcript_api': _tem_modulo('youtube_transcript_api'),
         'chave_gemini_definida': tem_chave,  # só diz se existe; nunca mostra a chave
         'modelo_gemini': gemini.modelo_do_ambiente(),
     }
@@ -112,11 +120,31 @@ def cmd_diagnostico(_args) -> int:
         info['modo_recomendado'] = 'navegador'
     faltando = [n for n, ok in (('yt-dlp', ytdlp), ('ffmpeg', ffmpeg)) if not ok]
     info['faltando'] = faltando
+    if not tem_chave:
+        info['dica_gemini'] = ('Opcional: com uma chave grátis do Gemini, ele assiste o vídeo com áudio. '
+                               'Guia passo a passo: referencias/configurar-gemini.md')
     if ytdlp and not info['motor_js']:
         info['aviso_youtube'] = 'Sem deno/node, o yt-dlp pode falhar no YouTube. Instale o Deno (veja o README).'
     if sys.version_info < (3, 9):
         info['aviso'] = 'Use Python 3.9 ou mais novo.'
     _imprimir_json(info)
+    return 0
+
+
+def cmd_testar_chave(args) -> int:
+    chave = gemini.chave_do_ambiente()
+    modelo = args.modelo or gemini.modelo_do_ambiente()
+    if not chave:
+        _imprimir_json({'ok': False, 'motivo': 'GEMINI_API_KEY não está definida neste terminal. '
+                        'Depois de definir, feche e abra o terminal e o Claude Code.',
+                        'guia': 'referencias/configurar-gemini.md'})
+        return 3
+    try:
+        info = gemini.testar_chave(chave, modelo)
+    except gemini.ErroGemini as exc:
+        _imprimir_json({'ok': False, 'modelo': modelo, 'motivo': str(exc)})
+        return 3
+    _imprimir_json({'ok': True, 'modelo': modelo, **info})
     return 0
 
 
@@ -156,58 +184,110 @@ def ler_com_gemini(fonte: str, tipo: str, args, pasta: Path, avisos: list[str]) 
 
 # ------------------------------------------------------------------ modo local
 
+def _transcrever_audio(args, fonte_audio: Path, pasta: Path) -> tuple[list[dict], str]:
+    recorte = audio.recortar_audio(fonte_audio, pasta / 'audio-16k.wav', args.inicio, args.fim)
+    desloc = (args.inicio or 0.0) if recorte != fonte_audio else 0.0
+    res = audio.transcrever(recorte, modelo=args.modelo_whisper, deslocamento=desloc)
+    if recorte != fonte_audio:
+        recorte.unlink(missing_ok=True)
+    return res['trechos'], f"áudio transcrito no seu computador (Whisper {res['modelo']}, idioma {res['idioma']})"
+
+
 def ler_local(fonte: str, tipo: str, args, pasta: Path, avisos: list[str]) -> dict:
     resultado: dict = {'metadados': None, 'transcricao': None, 'quadros': []}
     eh_link = tipo != 'arquivo'
-    if eh_link and not local.comando_ytdlp():
+    tem_ytdlp = bool(local.comando_ytdlp())
+    tem_ffmpeg = bool(shutil.which('ffmpeg'))
+    if eh_link and not tem_ytdlp and tipo != 'youtube':
         raise local.ErroLocal('yt-dlp não está instalado')
 
-    if eh_link:
-        meta = local.metadados(fonte, cookies=args.cookies_do_navegador)
-        resultado['metadados'] = meta
-        escolha = local.escolher_idioma(meta['legendas'], meta['legendas_auto'])
-        if escolha:
-            idioma, auto = escolha
-            try:
+    trechos, origem = None, None
+
+    # 1) legenda que o próprio site já tem (mais rápida e fiel)
+    if eh_link and tem_ytdlp:
+        try:
+            meta = local.metadados(fonte, cookies=args.cookies_do_navegador)
+            resultado['metadados'] = meta
+            escolha = local.escolher_idioma(meta['legendas'], meta['legendas_auto'])
+            if escolha:
+                idioma, auto = escolha
                 vtt = local.baixar_legenda(fonte, pasta / 'legenda', idioma, auto, cookies=args.cookies_do_navegador)
                 if vtt:
                     trechos = local.ler_vtt(vtt.read_text(encoding='utf-8', errors='replace'))
-                    trechos = [t for t in trechos if (args.inicio is None or t['fim'] >= args.inicio)
-                               and (args.fim is None or t['inicio'] <= args.fim)]
-                    grupos = local.agrupar(trechos)
-                    texto = local.transcricao_md(grupos)
-                    (pasta / 'transcricao.md').write_text(texto, encoding='utf-8')
-                    resultado['transcricao'] = {'idioma': idioma, 'automatica': auto, 'arquivo': str(pasta / 'transcricao.md'),
-                                                'trechos': len(grupos), 'caracteres': len(texto)}
-            except local.ErroLocal as exc:
-                avisos.append(str(exc))
-        else:
-            avisos.append('O vídeo não tem legenda. Sem a chave do Gemini, o áudio não é transcrito: '
-                          'a leitura fica só pelos quadros, título e descrição.')
-
-    if args.sem_quadros:
-        return resultado
-    if not shutil.which('ffmpeg'):
-        avisos.append('ffmpeg não está instalado, então não tirei quadros.')
-        return resultado
-
-    arquivo = Path(fonte).expanduser() if tipo == 'arquivo' else local.baixar_video(
-        fonte, pasta / 'midia', altura=args.altura, cookies=args.cookies_do_navegador)
-    total = local.duracao(arquivo) or (resultado['metadados'] or {}).get('duracao') or 0
-    inicio = args.inicio or 0.0
-    fim = min(args.fim, total) if (args.fim and total) else (args.fim or total)
-    if not fim:
-        raise local.ErroLocal('não consegui saber a duração do vídeo (ffprobe ausente?)')
-    cenas = []
-    if not args.sem_cenas:
-        try:
-            cenas = local.tempos_de_cena(arquivo, inicio, fim)
+                    origem = f"legenda {'automática' if auto else 'feita por pessoa'} do site ({idioma})"
         except local.ErroLocal as exc:
-            avisos.append(f'Detecção de cena falhou ({exc}); usei intervalos fixos.')
-    tempos = local.escolher_tempos(cenas, inicio, fim, args.quadros)
-    resultado['quadros'] = local.extrair_quadros(arquivo, pasta / 'quadros', tempos)
-    resultado['duracao'] = total
-    if tipo != 'arquivo' and not args.manter_video:
+            avisos.append(str(exc))
+            if tipo != 'youtube':
+                raise
+
+    # 2) YouTube: transcrição pública da página, sem chave
+    if trechos is None and tipo == 'youtube':
+        try:
+            achado = local.legenda_por_api_publica(fontes.id_youtube(fonte))
+            if achado:
+                trechos, idioma, auto = achado
+                origem = f"transcrição pública do YouTube ({idioma}{', automática' if auto else ''})"
+        except local.ErroLocal as exc:
+            avisos.append(str(exc))
+
+    # 3) vídeo para quadros (e para o áudio, se precisar)
+    arquivo_video = Path(fonte).expanduser() if tipo == 'arquivo' else None
+    precisa_quadros = not args.sem_quadros and tem_ffmpeg
+    if eh_link and precisa_quadros and tem_ytdlp:
+        try:
+            arquivo_video = local.baixar_video(fonte, pasta / 'midia', altura=args.altura, cookies=args.cookies_do_navegador)
+        except local.ErroLocal as exc:
+            avisos.append(str(exc))
+
+    # 4) sem legenda: transcreve o áudio no computador (grátis, sem chave)
+    if trechos is None and args.transcrever != 'nao':
+        if audio.whisper_disponivel():
+            try:
+                fonte_audio = arquivo_video
+                if fonte_audio is None and eh_link and tem_ytdlp:
+                    fonte_audio = local.baixar_audio(fonte, pasta / 'midia', cookies=args.cookies_do_navegador)
+                if fonte_audio is not None:
+                    trechos, origem = _transcrever_audio(args, fonte_audio, pasta)
+            except (audio.ErroAudio, local.ErroLocal) as exc:
+                avisos.append(f'Transcrição do áudio falhou: {exc}')
+        else:
+            avisos.append('Sem legenda e sem faster-whisper: o áudio não foi transcrito. Para transcrever grátis '
+                          'no computador, instale com: pip install faster-whisper')
+
+    if trechos is not None:
+        trechos = [t for t in trechos if (args.inicio is None or t['fim'] >= args.inicio)
+                   and (args.fim is None or t['inicio'] <= args.fim)]
+        grupos = local.agrupar(trechos)
+        texto = local.transcricao_md(grupos)
+        (pasta / 'transcricao.md').write_text(texto, encoding='utf-8')
+        resultado['transcricao'] = {'origem': origem, 'arquivo': str(pasta / 'transcricao.md'),
+                                    'trechos': len(grupos), 'caracteres': len(texto)}
+
+    # 5) quadros
+    if not args.sem_quadros and not tem_ffmpeg:
+        avisos.append('ffmpeg não está instalado, então não tirei quadros.')
+    if precisa_quadros and arquivo_video is not None:
+        total = local.duracao(arquivo_video) or (resultado['metadados'] or {}).get('duracao') or 0
+        inicio = args.inicio or 0.0
+        fim = min(args.fim, total) if (args.fim and total) else (args.fim or total)
+        if fim:
+            cenas = []
+            if not args.sem_cenas:
+                try:
+                    cenas = local.tempos_de_cena(arquivo_video, inicio, fim)
+                except local.ErroLocal as exc:
+                    avisos.append(f'Detecção de cena falhou ({exc}); usei intervalos fixos.')
+            tempos = local.escolher_tempos(cenas, inicio, fim, args.quadros)
+            quadros = local.extrair_quadros(arquivo_video, pasta / 'quadros', tempos)
+            if not args.manter_repetidos:
+                quadros, removidos = local.tirar_repetidos(quadros)
+                if removidos:
+                    avisos.append(f'Tirei {removidos} quadro(s) quase iguais ao anterior.')
+            resultado['quadros'] = quadros
+            resultado['duracao'] = total
+        else:
+            avisos.append('Não consegui saber a duração do vídeo (ffprobe ausente?), então não tirei quadros.')
+    if eh_link and not args.manter_video:
         shutil.rmtree(pasta / 'midia', ignore_errors=True)
     return resultado
 
@@ -237,9 +317,7 @@ def montar_relatorio(fonte: str, modo: str, dados: dict, avisos: list[str]) -> s
         tr = dados.get('transcricao')
         linhas += ['', '## Transcrição']
         if tr:
-            tipo_leg = 'automática' if tr['automatica'] else 'feita por pessoa'
-            linhas += [f"Legenda {tipo_leg}, idioma {tr['idioma']}, {tr['trechos']} blocos. "
-                       f"Leia o arquivo inteiro: {tr['arquivo']}"]
+            linhas += [f"Origem: {tr['origem']}. {tr['trechos']} blocos. Leia o arquivo inteiro: {tr['arquivo']}"]
         else:
             linhas += ['Sem transcrição.']
         linhas += ['', '## Quadros (abra cada imagem para ver o que aparece na tela)']
@@ -291,6 +369,8 @@ def cmd_ler(args) -> int:
             tentativas.append(f'Local: {exc}')
 
     resumo = {'pasta': str(pasta), 'modo': modo_final, 'tentativas_com_erro': tentativas, 'avisos': avisos}
+    if not gemini.chave_do_ambiente():
+        resumo['oferecer_gemini'] = True  # o Claude oferece uma vez o guia referencias/configurar-gemini.md
     if modo_final is None:
         if args.modo == 'gemini':
             resumo['proximo_passo'] = 'O modo Gemini falhou; veja o erro acima ou rode com --modo auto.'
@@ -325,6 +405,8 @@ def criar_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog='ler_video', description='Faz o Claude ler um vídeo.')
     sub = p.add_subparsers(dest='comando', required=True)
     sub.add_parser('diagnostico', help='mostra o que está instalado e o modo recomendado')
+    t = sub.add_parser('testar-chave', help='confere se a GEMINI_API_KEY deste terminal funciona (não mostra a chave)')
+    t.add_argument('--modelo', help='modelo a conferir (padrão: GEMINI_MODEL ou ' + gemini.MODELO_PADRAO + ')')
     l = sub.add_parser('ler', help='lê um vídeo')
     l.add_argument('fonte', help='link (YouTube, Instagram, outro site) ou caminho de arquivo de vídeo')
     l.add_argument('--pergunta', help='o que você quer saber do vídeo')
@@ -336,6 +418,10 @@ def criar_parser() -> argparse.ArgumentParser:
     l.add_argument('--sem-cenas', action='store_true', help='quadros em intervalos fixos, sem detectar troca de cena')
     l.add_argument('--altura', type=int, default=720, help='altura máxima do vídeo baixado (padrão 720)')
     l.add_argument('--manter-video', action='store_true', help='não apagar o vídeo baixado')
+    l.add_argument('--manter-repetidos', action='store_true', help='não tirar quadros quase iguais')
+    l.add_argument('--transcrever', choices=['auto', 'nao'], default='auto',
+                   help='sem legenda, transcrever o áudio com faster-whisper no computador (padrão auto)')
+    l.add_argument('--modelo-whisper', help='tiny, base, small (padrão), medium, large-v3, turbo')
     l.add_argument('--modelo', help='modelo do Gemini (padrão: GEMINI_MODEL ou ' + gemini.MODELO_PADRAO + ')')
     l.add_argument('--fps', type=float, help='quadros por segundo que o Gemini analisa (padrão do Google: 1)')
     l.add_argument('--resolucao-baixa', action='store_true', help='Gemini em resolução baixa (gasta ~3x menos tokens)')
@@ -350,6 +436,8 @@ def main(argv=None) -> int:
     args = criar_parser().parse_args(argv)
     if args.comando == 'diagnostico':
         return cmd_diagnostico(args)
+    if args.comando == 'testar-chave':
+        return cmd_testar_chave(args)
     if args.quadros < 1 or args.quadros > 200:
         print('Erro: --quadros deve ficar entre 1 e 200', file=sys.stderr)
         return 2

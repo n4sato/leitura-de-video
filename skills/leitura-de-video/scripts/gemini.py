@@ -167,3 +167,14 @@ def apagar_arquivo(nome: str, chave: str) -> str | None:
         return None
     except Exception as exc:  # noqa: BLE001
         return f'Não consegui apagar {nome} no Google ({exc}); ele expira sozinho em até 48 h.'
+
+
+def testar_chave(chave: str, modelo: str) -> dict:
+    """Confere chave e modelo pedindo os dados do modelo (não gasta cota de geração)."""
+    nome = modelo if modelo.startswith('models/') else f'models/{modelo}'
+    _, _, bruto = _chamar('GET', f'{API}/v1beta/{nome}', chave, timeout=30)
+    try:
+        dados = json.loads(bruto)
+    except ValueError:
+        raise ErroGemini('resposta', 'resposta ilegível ao conferir o modelo') from None
+    return {'nome_exibido': dados.get('displayName'), 'limite_entrada_tokens': dados.get('inputTokenLimit')}
