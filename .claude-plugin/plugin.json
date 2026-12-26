@@ -1,0 +1,10 @@
+{
+  "name": "leitura-de-video",
+  "version": "1.0.0",
+  "description": "Faz o Claude ler vídeos (YouTube, Instagram, TikTok, arquivos): Gemini com áudio, ou legenda + quadros com yt-dlp e ffmpeg. Em português.",
+  "author": { "name": "n4sato" },
+  "homepage": "https://github.com/n4sato/leitura-de-video",
+  "repository": "https://github.com/n4sato/leitura-de-video",
+  "license": "MIT",
+  "keywords": ["video", "youtube", "instagram", "gemini", "transcricao", "yt-dlp", "ffmpeg", "portugues"]
+}

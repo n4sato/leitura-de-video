@@ -1,0 +1,14 @@
+{
+  "name": "leitura-de-video",
+  "owner": { "name": "n4sato" },
+  "metadata": { "description": "Skill em português para o Claude ler vídeos." },
+  "plugins": [
+    {
+      "name": "leitura-de-video",
+      "description": "Lê vídeos do YouTube, Instagram, TikTok ou arquivos e devolve resumo, passo a passo e trechos com tempo.",
+      "source": "./",
+      "category": "productivity",
+      "homepage": "https://github.com/n4sato/leitura-de-video"
+    }
+  ]
+}

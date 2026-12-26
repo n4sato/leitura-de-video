@@ -1,0 +1,13 @@
+# segredos: nunca subir
+.env
+.env.*
+*.key
+# resultados e mídia
+leitura-de-video-saida/
+*.mp4
+*.webm
+*.mkv
+*.vtt
+__pycache__/
+.pytest_cache/
+*.zip
