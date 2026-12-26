@@ -27,7 +27,7 @@ def whisper_disponivel() -> bool:
 
 
 def modelo_do_ambiente() -> str:
-    return (os.environ.get('LEITURA_VIDEO_WHISPER') or '').strip() or MODELO_PADRAO
+    return (os.environ.get('VIDLENS_WHISPER') or '').strip() or MODELO_PADRAO
 
 
 def recortar_audio(arquivo: Path, destino: Path, inicio: float | None, fim: float | None) -> Path:

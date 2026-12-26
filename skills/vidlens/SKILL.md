@@ -1,14 +1,14 @@
 ---
-name: leitura-de-video
+name: vidlens
 description: Lê e entende vídeos (YouTube, Instagram/Reels, TikTok, outros sites ou arquivo local) e devolve resumo, passo a passo, ferramentas citadas e trechos com tempo. Use quando a pessoa mandar um link ou arquivo de vídeo e pedir para assistir, ler, resumir, analisar, extrair o que o vídeo ensina ou responder perguntas sobre ele. Funciona sem chave (legenda do site, transcrição do áudio no computador com Whisper e quadros com ffmpeg); com GEMINI_API_KEY, o Gemini assiste vídeo e áudio. Onde nada baixa, segue o modo navegador.
 license: MIT
 allowed-tools: Bash, Read
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
   idioma: pt-BR
 ---
 
-# Leitura de vídeo
+# VidLens: leitura de vídeo
 
 Esta skill faz você (Claude) "ler" um vídeo e responder com base no que ele realmente mostra e diz.
 

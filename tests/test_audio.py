@@ -34,9 +34,9 @@ def test_modelo_que_nao_carrega_vira_erro_claro(tmp_path):
 
 
 def test_modelo_pelo_ambiente(monkeypatch):
-    monkeypatch.setenv('LEITURA_VIDEO_WHISPER', 'medium')
+    monkeypatch.setenv('VIDLENS_WHISPER', 'medium')
     assert audio.modelo_do_ambiente() == 'medium'
-    monkeypatch.delenv('LEITURA_VIDEO_WHISPER')
+    monkeypatch.delenv('VIDLENS_WHISPER')
     assert audio.modelo_do_ambiente() == audio.MODELO_PADRAO
 
 

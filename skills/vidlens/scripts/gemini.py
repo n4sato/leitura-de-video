@@ -130,7 +130,7 @@ def enviar_arquivo(caminho: Path, chave: str, *, espera_max: float = 900.0, inte
     tipo = mimetypes.guess_type(caminho.name)[0] or ''
     tipo = tipo if tipo.startswith('video/') else 'video/mp4'
     _, cab, _ = _chamar('POST', f'{API}/upload/v1beta/files', chave,
-                        dados=json.dumps({'file': {'display_name': 'leitura-de-video'}}).encode('utf-8'),
+                        dados=json.dumps({'file': {'display_name': 'vidlens'}}).encode('utf-8'),
                         cabecalhos={'X-Goog-Upload-Protocol': 'resumable', 'X-Goog-Upload-Command': 'start',
                                     'X-Goog-Upload-Header-Content-Length': str(tamanho),
                                     'X-Goog-Upload-Header-Content-Type': tipo,

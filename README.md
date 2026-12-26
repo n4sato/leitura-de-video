@@ -1,4 +1,4 @@
-# Leitura de vídeo para o Claude
+# VidLens: o Claude lendo vídeos
 
 Skill em português que faz o Claude **ler vídeos**: YouTube, Instagram/Reels, TikTok, outros sites ou um
 arquivo do seu computador. Você manda o link, e ele devolve resumo, passo a passo, ferramentas citadas e
@@ -59,12 +59,12 @@ py -m pip install -U "yt-dlp[default]" faster-whisper youtube-transcript-api
 **Opção A, como plugin (recomendado):** dentro do Claude Code, rode
 
 ```
-/plugin marketplace add n4sato/leitura-de-video
-/plugin install leitura-de-video@leitura-de-video
+/plugin marketplace add n4sato/vidlens
+/plugin install vidlens@vidlens
 ```
 
-**Opção B, cópia manual:** baixe este repositório e copie a pasta `skills/leitura-de-video` para
-`%USERPROFILE%\.claude\skills\leitura-de-video`.
+**Opção B, cópia manual:** baixe este repositório e copie a pasta `skills/vidlens` para
+`%USERPROFILE%\.claude\skills\vidlens`.
 
 ### 3. Chave do Gemini (opcional)
 
@@ -72,7 +72,7 @@ O jeito mais fácil é o configurador da skill, que pede a chave **escondida** e
 Abra o PowerShell **você mesmo** (não pelo chat) e rode:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\.claude\skills\leitura-de-video\scripts\configurar-gemini.ps1"
+powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\.claude\skills\vidlens\scripts\configurar-gemini.ps1"
 ```
 
 (Se instalou como plugin, o Claude te mostra o caminho certo.) Ou faça à mão:
@@ -96,11 +96,11 @@ O padrão é `gemini-3.8-flash`. Os limites do plano grátis mudam por modelo e 
 
 ### 4. Conferir
 
-No Claude Code, peça: *"rode o diagnóstico da skill leitura-de-video"*. Ou no terminal:
+No Claude Code, peça: *"rode o diagnóstico da skill vidlens"*. Ou no terminal:
 
 ```powershell
-py "$env:USERPROFILE\.claude\skills\leitura-de-video\scripts\ler_video.py" diagnostico
-py "$env:USERPROFILE\.claude\skills\leitura-de-video\scripts\ler_video.py" testar-chave
+py "$env:USERPROFILE\.claude\skills\vidlens\scripts\ler_video.py" diagnostico
+py "$env:USERPROFILE\.claude\skills\vidlens\scripts\ler_video.py" testar-chave
 ```
 
 ## macOS e Linux
@@ -132,7 +132,7 @@ python ler_video.py ler "https://youtu.be/ID" --pergunta "que ferramentas ele us
 | `--inicio` / `--fim` | Só um trecho (`90`, `1:30` ou `1:02:03`). |
 | `--quadros N` | Máximo de quadros no modo local (padrão 30). |
 | `--sem-quadros` | Só o texto, sem baixar o vídeo (baixa só o áudio se precisar transcrever). |
-| `--modelo-whisper` | `base` (rápido), `small` (padrão), `medium` (melhor, mais pesado). |
+| `--modelo-whisper` | `base` (rápido), `small` (padrão), `medium` (melhor, mais pesado). Padrão fixo: variável `VIDLENS_WHISPER`. |
 | `--transcrever nao` | Não transcrever o áudio. |
 | `--manter-repetidos` | Não tirar quadros quase iguais. |
 | `--resolucao-baixa`, `--fps 0.5` | Gasta menos tokens do Gemini em vídeos longos. |
@@ -143,7 +143,7 @@ Cada leitura salva `relatorio.md`, `resultado.json`, `transcricao.md` e a pasta 
 
 ## No Claude do navegador (claude.ai)
 
-Você pode enviar a pasta `skills/leitura-de-video` compactada em `.zip` nas configurações de Skills.
+Você pode enviar a pasta `skills/vidlens` compactada em `.zip` nas configurações de Skills.
 Lá o vídeo geralmente não baixa, então a skill usa o **modo navegador**: lê a transcrição da página e
 pede capturas de tela, ou pede que você cole a transcrição. O modo Gemini só funciona onde a variável
 `GEMINI_API_KEY` existe.

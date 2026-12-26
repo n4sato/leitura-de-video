@@ -3,7 +3,7 @@
 .env.*
 *.key
 # resultados e mídia
-leitura-de-video-saida/
+vidlens-saida/
 *.mp4
 *.webm
 *.mkv

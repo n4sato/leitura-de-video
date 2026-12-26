@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""leitura-de-video: faz o Claude "ler" um vídeo do YouTube, Instagram, outro site ou arquivo.
+"""VidLens: faz o Claude "ler" um vídeo do YouTube, Instagram, outro site ou arquivo.
 
 Cascata (modo auto):
   1. gemini     -> com GEMINI_API_KEY no ambiente, o Gemini assiste (imagem + áudio) e responde.
@@ -34,7 +34,7 @@ import audio  # noqa: E402
 import gemini  # noqa: E402
 import local  # noqa: E402
 
-VERSAO = '1.1.0'
+VERSAO = '1.2.0'
 
 for _fluxo in (sys.stdout, sys.stderr):  # Windows: acentos sem erro no console
     try:
@@ -87,7 +87,7 @@ def _pasta_saida(fonte: str, escolhida: str | None) -> Path:
         pasta = Path(escolhida).expanduser()
     else:
         nome = fontes.id_youtube(fonte) or re.sub(r'[^A-Za-z0-9]+', '-', Path(fonte).stem or fonte)[-40:].strip('-')
-        pasta = Path(tempfile.gettempdir()) / 'leitura-de-video' / f"{time.strftime('%Y%m%d-%H%M%S')}-{nome or 'video'}"
+        pasta = Path(tempfile.gettempdir()) / 'vidlens' / f"{time.strftime('%Y%m%d-%H%M%S')}-{nome or 'video'}"
     pasta.mkdir(parents=True, exist_ok=True)
     return pasta
 
@@ -295,7 +295,7 @@ def ler_local(fonte: str, tipo: str, args, pasta: Path, avisos: list[str]) -> di
 # ------------------------------------------------------------------ relatório
 
 def montar_relatorio(fonte: str, modo: str, dados: dict, avisos: list[str]) -> str:
-    linhas = [f'# Leitura de vídeo ({modo})', '', f'- Fonte: {fonte}']
+    linhas = [f'# VidLens: leitura de vídeo ({modo})', '', f'- Fonte: {fonte}']
     if modo == 'gemini':
         linhas += [f"- Modelo: {dados.get('modelo')}", f"- Tokens usados: {dados.get('tokens') or '?'}", '',
                    dados['texto']]
@@ -402,7 +402,7 @@ def cmd_ler(args) -> int:
 
 
 def criar_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog='ler_video', description='Faz o Claude ler um vídeo.')
+    p = argparse.ArgumentParser(prog='vidlens', description='Faz o Claude ler um vídeo.')
     sub = p.add_subparsers(dest='comando', required=True)
     sub.add_parser('diagnostico', help='mostra o que está instalado e o modo recomendado')
     t = sub.add_parser('testar-chave', help='confere se a GEMINI_API_KEY deste terminal funciona (não mostra a chave)')
